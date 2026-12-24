@@ -13,6 +13,7 @@ use PHPStan\Node\Printer\ExprPrinter;
 use PHPStan\Reflection\FunctionReflection;
 use PHPStan\Type\DynamicFunctionReturnTypeExtension;
 use PHPStan\Type\Type;
+use PHPStan\Type\TypeCombinator;
 
 use function assert;
 
@@ -36,10 +37,11 @@ final class AssertReturnDynamicFunctionReturnTypeExtension implements
         FuncCall $functionCall,
         Scope $scope,
     ): Type|null {
-        $arg1 = $functionCall->getArgs()[1]->value;
-        assert($arg1 instanceof FuncCall, 'Second argument of assert_return must be a function call');
+        $valueArgument = $functionCall->getArgs()[0];
+        $predicate = $functionCall->getArgs()[1]->value;
+        assert($predicate instanceof FuncCall, 'Second argument of assert_return must be a function call');
 
-        $call = new FuncCall($arg1->name, [$functionCall->getArgs()[0]], $arg1->getAttributes());
+        $call = new FuncCall($predicate->name, [$valueArgument], $predicate->getAttributes());
 
         $specifiedTypes = $this->typeSpecifier->specifyTypesInCondition(
             $scope,
@@ -47,9 +49,12 @@ final class AssertReturnDynamicFunctionReturnTypeExtension implements
             TypeSpecifierContext::createTruthy(),
         );
 
-        $originalExprString = $this->exprPrinter->printExpr($functionCall->getArgs()[0]->value);
+        $originalExprString = $this->exprPrinter->printExpr($valueArgument->value);
+        $assertedType = $specifiedTypes->getSureTypes()[$originalExprString][1] ?? null;
 
-        return $specifiedTypes->getSureTypes()[$originalExprString][1] ?? null;
+        return $assertedType !== null
+            ? TypeCombinator::intersect($scope->getType($valueArgument->value), $assertedType)
+            : null;
     }
 
     public function setTypeSpecifier(TypeSpecifier $typeSpecifier): void
